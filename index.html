@@ -49,6 +49,7 @@ label{display:block;font-size:13px;color:var(--mut);margin-top:10px}
 input,select{display:block;width:100%;min-width:0;height:46px;margin-top:4px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--tx);font-size:16px;-webkit-appearance:none;appearance:none}
 .btn{display:block;width:100%;height:48px;border-radius:14px;margin-top:10px;background:var(--bg);font-weight:600}
 .btn.main{background:var(--blue);color:#fff}
+.tabs{background:#ffffff26;max-width:600px;margin:2px auto 4px}.tabs button{color:#fff}.tabs .on{background:#fff;color:#14213d}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -57,8 +58,9 @@ input,select{display:block;width:100%;min-width:0;height:46px;margin-top:4px;pad
 <button id="prev" aria-label="Mês anterior">‹</button>
 <button id="label" title="Voltar ao mês atual"></button>
 <button id="next" aria-label="Próximo mês">›</button>
-</div></header>
+</div><div class="seg tabs" id="tabs"></div></header>
 <main>
+<div id="viewList">
 <section class="card"><small>Saldo previsto do mês</small><div class="big" id="bal"></div><small id="paidInfo"></small></section>
 <div class="two">
 <div class="card"><small>Receitas</small><b class="g" id="inc"></b></div>
@@ -68,6 +70,19 @@ input,select{display:block;width:100%;min-width:0;height:46px;margin-top:4px;pad
 <div class="seg" id="filters"></div>
 <div class="seg" id="group"></div>
 <div id="items"></div>
+</div>
+<div id="viewPrev" hidden>
+<section class="card debt"><small>Previsão a receber no fim do mês</small><div class="big" id="pTotal"></div><small id="pDetail" style="white-space:pre-line"></small></section>
+<section class="card">
+<label>Salário base (soldo)<input id="pbase" inputmode="numeric"></label>
+<label>Dias úteis trabalhados neste mês<input id="pDays" type="number" inputmode="numeric" min="0" max="31"></label>
+<small id="pDaysInfo"></small>
+<button class="btn" id="pAuto">Usar cálculo automático</button>
+<div class="two"><label>Vale refeição por dia<input id="pvr" inputmode="numeric"></label><label>Vale transporte por dia<input id="pvt" inputmode="numeric"></label></div>
+<div class="two"><label>Outros adicionais<input id="pextra" inputmode="numeric"></label><label>Descontos<input id="pdisc" inputmode="numeric"></label></div>
+</section>
+<button class="btn main" id="pUse">Lançar como receita deste mês</button>
+</div>
 <div class="tools"><button id="exportBtn">Exportar backup</button><button id="importBtn">Importar backup</button></div>
 <input type="file" id="file" accept=".json,application/json" hidden>
 </main>
@@ -120,6 +135,52 @@ function save(){
   if(!readOnly){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){ask('Não foi possível salvar. Exporte um backup agora e saia do modo privado.',[['OK']])}}
   render();
 }
+const PKEY='despesas-prev-v1', MONEY=['base','vr','vt','extra','disc'];
+let tab='lanc';
+function cleanPrev(p){
+  p=p||{};const o={base:0,vr:3500,vt:1000,extra:0,disc:0,days:{}};
+  MONEY.forEach(k=>{if(Number.isFinite(p[k]))o[k]=p[k]});
+  Object.entries(p.days||{}).forEach(([k,v])=>{if(Number.isFinite(v))o.days[k]=v});
+  return o;
+}
+let prev;try{prev=cleanPrev(JSON.parse(localStorage.getItem(PKEY)))}catch(e){prev=cleanPrev()}
+const savePrev=()=>{try{localStorage.setItem(PKEY,JSON.stringify(prev))}catch(e){}};
+function holidays(y){
+  const a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30,
+  l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;
+  const friday=new Date(y,Math.floor(n/31)-1,n%31+1-2);
+  return ['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25',iso(friday).slice(5)];
+}
+function workDays(y,m){
+  const off=holidays(y);let n=0;
+  for(const d=new Date(y,m,1);d.getMonth()===m;d.setDate(d.getDate()+1))if(d.getDay()%6&&!off.includes(iso(d).slice(5)))n++;
+  return n;
+}
+function calc(){
+  const ym=iso(view).slice(0,7), auto=workDays(view.getFullYear(),view.getMonth()), days=prev.days[ym]??auto;
+  const vr=days*prev.vr, vt=days*prev.vt, total=prev.base+prev.extra+vr+vt-prev.disc;
+  $('pTotal').textContent=brl(total);
+  $('pDetail').textContent=`Soldo: ${brl(prev.base)}\nVale refeição (${days} dias): ${brl(vr)}\nVale transporte (${days} dias): ${brl(vt)}\nAdicionais: ${brl(prev.extra)}\nDescontos: − ${brl(prev.disc)}`;
+  $('pDaysInfo').textContent=`Automático: ${auto} dias (segunda a sexta, sem feriados nacionais). Ajuste férias, folgas, serviços e feriados locais.`;
+  return {ym,days,total};
+}
+function renderPrev(){
+  MONEY.forEach(k=>$('p'+k).value=brl(prev[k]));
+  $('pDays').value=calc().days;
+}
+MONEY.forEach(k=>$('p'+k).oninput=e=>{prev[k]=Math.min(+e.target.value.replace(/\D/g,'')||0,99999999999);e.target.value=brl(prev[k]);savePrev();calc()});
+$('pDays').oninput=()=>{const v=$('pDays').value, ym=iso(view).slice(0,7);if(v==='')delete prev.days[ym];else prev.days[ym]=Math.min(31,Math.max(0,parseInt(v)||0));savePrev();calc()};
+$('pAuto').onclick=()=>{delete prev.days[iso(view).slice(0,7)];savePrev();renderPrev()};
+$('pUse').onclick=()=>{
+  const {ym,total}=calc();
+  if(total<=0)return ask('Preencha o salário base primeiro.',[['OK']]);
+  const old=data.find(t=>t.type==='receita'&&t.cat==='Salário'&&t.date.startsWith(ym));
+  ask((old?'Atualizar "'+old.desc+'" para ':'Criar receita de ')+brl(total)+' neste mês?',[['Confirmar',()=>{
+    if(old)old.cents=total;
+    else data.push({id:uid(),series:'',type:'receita',desc:'Soldo',cents:total,date:iso(new Date(view.getFullYear(),view.getMonth()+1,0)),cat:'Salário',paid:false,rep:'none',i:1,n:1});
+    save();
+  }],['Cancelar']]);
+};
 function ask(text,opts){
   $('askText').textContent=text;$('askBtns').innerHTML='';
   opts.forEach(([name,fn])=>{const b=document.createElement('button');b.className='btn';b.textContent=name;b.onclick=()=>{$('ask').close();fn&&fn()};$('askBtns').append(b)});
@@ -130,6 +191,9 @@ function seg(el,opts,cur,set){
   $(el).onclick=e=>{const v=e.target.dataset.v;if(v){set(v);render()}};
 }
 function render(){
+  seg('tabs',[['lanc','Lançamentos'],['prev','Previsão de soldo']],tab,v=>tab=v);
+  $('viewList').hidden=$('add').hidden=tab!=='lanc';$('viewPrev').hidden=tab!=='prev';
+  renderPrev();
   const ym=iso(view).slice(0,7), month=data.filter(t=>t.date.startsWith(ym));
   const sum=a=>a.reduce((s,t)=>s+t.cents,0);
   const inc=month.filter(t=>t.type==='receita'), exp=month.filter(t=>t.type!=='receita');
@@ -174,7 +238,7 @@ function openForm(t){
   $('type').value=t?t.type:'despesa';$('desc').value=t?t.desc:'';
   $('value').value=brl(t?t.cents:0);$('date').value=t?t.date:d;
   $('cat').value=t?t.cat:'Outros';$('paid').value=t&&t.paid?'1':'0';
-  $('repBox').hidden=!!t;$('del').hidden=!t;$('scopeBox').hidden=!(t&&t.series);
+  $('repBox').hidden=!!(t&&t.series);$('del').hidden=!t;$('scopeBox').hidden=!(t&&t.series);
   formUI();$('dlg').showModal();
 }
 $('type').onchange=()=>{
@@ -193,6 +257,12 @@ $('form').onsubmit=e=>{
   if(editing){
     if(editing.series&&$('scope').value==='next')data.filter(t=>t.series===editing.series&&t.i>editing.i).forEach(t=>Object.assign(t,base));
     Object.assign(editing,base,{date,paid});
+    const rep=$('rep').value;
+    if(!editing.series&&rep!=='none'){
+      const n=Math.min(360,Math.max(2,parseInt($('n').value)||12)), series=uid();
+      Object.assign(editing,{series,rep,n,i:1});
+      for(let k=1;k<n;k++)data.push({...base,id:uid(),series,rep,n,i:k+1,date:addMonths(date,k),paid:false});
+    }
   }else{
     const rep=$('rep').value, n=rep==='none'?1:Math.min(360,Math.max(2,parseInt($('n').value)||2)), series=n>1?uid():'';
     for(let k=0;k<n;k++)data.push({...base,id:uid(),series,rep,n,i:k+1,date:addMonths(date,k),paid:k===0&&paid});
@@ -213,7 +283,7 @@ $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
 $('label').onclick=()=>{view=new Date(new Date().getFullYear(),new Date().getMonth(),1);render()};
 
 $('exportBtn').onclick=async()=>{
-  const json=readOnly?localStorage.getItem(KEY):JSON.stringify({app:KEY,items:data},null,1);
+  const json=readOnly?localStorage.getItem(KEY):JSON.stringify({app:KEY,items:data,prev},null,1);
   const file=new File([json],'despesas-backup-'+iso(new Date())+'.json',{type:'application/json'});
   if(navigator.canShare&&navigator.canShare({files:[file]})){
     try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
@@ -225,7 +295,7 @@ $('file').onchange=async()=>{
   const f=$('file').files[0];$('file').value='';if(!f)return;
   try{
     const j=JSON.parse(await f.text()), items=clean(j.items||j);
-    ask('Substituir os '+data.length+' lançamentos atuais pelos '+items.length+' do backup?',[['Substituir',()=>{data=items;readOnly=false;save()}],['Cancelar']]);
+    ask('Substituir os '+data.length+' lançamentos atuais pelos '+items.length+' do backup?',[['Substituir',()=>{data=items;if(j.prev){prev=cleanPrev(j.prev);savePrev()}readOnly=false;save()}],['Cancelar']]);
   }catch(e){ask('Este arquivo não é um backup válido.',[['OK']])}
 };
 
