@@ -72,16 +72,17 @@ input,select{display:block;width:100%;min-width:0;height:46px;margin-top:4px;pad
 <div id="items"></div>
 </div>
 <div id="viewPrev" hidden>
-<section class="card debt"><small>Previsão a receber no fim do mês</small><div class="big" id="pTotal"></div><small id="pDetail" style="white-space:pre-line"></small></section>
+<section class="card debt"><small id="pTitle"></small><div class="big" id="pTotal"></div><small id="pDetail" style="white-space:pre-line"></small></section>
 <section class="card">
 <label>Salário base (soldo)<input id="pbase" inputmode="numeric"></label>
-<label>Dias úteis trabalhados neste mês<input id="pDays" type="number" inputmode="numeric" min="0" max="31"></label>
+<label>Vale refeição e transporte se referem a<select id="pOff"><option value="2">2 meses depois do recebimento</option><option value="1">Mês seguinte ao recebimento</option></select></label>
+<label><span id="pDaysLabel"></span><input id="pDays" type="number" inputmode="numeric" min="0" max="31"></label>
 <small id="pDaysInfo"></small>
 <button class="btn" id="pAuto">Usar cálculo automático</button>
 <div class="two"><label>Vale refeição por dia<input id="pvr" inputmode="numeric"></label><label>Vale transporte por dia<input id="pvt" inputmode="numeric"></label></div>
 <div class="two"><label>Outros adicionais<input id="pextra" inputmode="numeric"></label><label>Descontos<input id="pdisc" inputmode="numeric"></label></div>
 </section>
-<button class="btn main" id="pUse">Lançar como receita deste mês</button>
+<button class="btn main" id="pUse">Lançar como receita do mês seguinte</button>
 </div>
 <div class="tools"><button id="exportBtn">Exportar backup</button><button id="importBtn">Importar backup</button></div>
 <input type="file" id="file" accept=".json,application/json" hidden>
@@ -138,7 +139,7 @@ function save(){
 const PKEY='despesas-prev-v1', MONEY=['base','vr','vt','extra','disc'];
 let tab='lanc';
 function cleanPrev(p){
-  p=p||{};const o={base:0,vr:3500,vt:1000,extra:0,disc:0,days:{}};
+  p=p||{};const o={base:0,vr:3500,vt:1000,extra:0,disc:0,off:p.off===1?1:2,days:{}};
   MONEY.forEach(k=>{if(Number.isFinite(p[k]))o[k]=p[k]});
   Object.entries(p.days||{}).forEach(([k,v])=>{if(Number.isFinite(v))o.days[k]=v});
   return o;
@@ -156,28 +157,34 @@ function workDays(y,m){
   for(const d=new Date(y,m,1);d.getMonth()===m;d.setDate(d.getDate()+1))if(d.getDay()%6&&!off.includes(iso(d).slice(5)))n++;
   return n;
 }
+const plus=k=>new Date(view.getFullYear(),view.getMonth()+k,1);
+const monthName=d=>d.toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+const workYm=()=>iso(plus(prev.off)).slice(0,7);
 function calc(){
-  const ym=iso(view).slice(0,7), auto=workDays(view.getFullYear(),view.getMonth()), days=prev.days[ym]??auto;
+  const w=plus(prev.off), ym=workYm(), auto=workDays(w.getFullYear(),w.getMonth()), days=prev.days[ym]??auto;
   const vr=days*prev.vr, vt=days*prev.vt, total=prev.base+prev.extra+vr+vt-prev.disc;
   $('pTotal').textContent=brl(total);
+  $('pTitle').textContent='A receber no fim de '+monthName(view);
+  $('pDaysLabel').textContent='Dias úteis em '+monthName(w);
   $('pDetail').textContent=`Soldo: ${brl(prev.base)}\nVale refeição (${days} dias): ${brl(vr)}\nVale transporte (${days} dias): ${brl(vt)}\nAdicionais: ${brl(prev.extra)}\nDescontos: − ${brl(prev.disc)}`;
   $('pDaysInfo').textContent=`Automático: ${auto} dias (segunda a sexta, sem feriados nacionais). Ajuste férias, folgas, serviços e feriados locais.`;
   return {ym,days,total};
 }
 function renderPrev(){
   MONEY.forEach(k=>$('p'+k).value=brl(prev[k]));
-  $('pDays').value=calc().days;
+  $('pOff').value=prev.off;$('pDays').value=calc().days;
 }
 MONEY.forEach(k=>$('p'+k).oninput=e=>{prev[k]=Math.min(+e.target.value.replace(/\D/g,'')||0,99999999999);e.target.value=brl(prev[k]);savePrev();calc()});
-$('pDays').oninput=()=>{const v=$('pDays').value, ym=iso(view).slice(0,7);if(v==='')delete prev.days[ym];else prev.days[ym]=Math.min(31,Math.max(0,parseInt(v)||0));savePrev();calc()};
-$('pAuto').onclick=()=>{delete prev.days[iso(view).slice(0,7)];savePrev();renderPrev()};
+$('pDays').oninput=()=>{const v=$('pDays').value, ym=workYm();if(v==='')delete prev.days[ym];else prev.days[ym]=Math.min(31,Math.max(0,parseInt(v)||0));savePrev();calc()};
+$('pOff').onchange=()=>{prev.off=+$('pOff').value;savePrev();renderPrev()};
+$('pAuto').onclick=()=>{delete prev.days[workYm()];savePrev();renderPrev()};
 $('pUse').onclick=()=>{
-  const {ym,total}=calc();
+  const {total}=calc(), next=plus(1), ym=iso(next).slice(0,7);
   if(total<=0)return ask('Preencha o salário base primeiro.',[['OK']]);
   const old=data.find(t=>t.type==='receita'&&t.cat==='Salário'&&t.date.startsWith(ym));
-  ask((old?'Atualizar "'+old.desc+'" para ':'Criar receita de ')+brl(total)+' neste mês?',[['Confirmar',()=>{
+  ask((old?'Atualizar "'+old.desc+'" para ':'Criar receita de ')+brl(total)+' em '+monthName(next)+'?',[['Confirmar',()=>{
     if(old)old.cents=total;
-    else data.push({id:uid(),series:'',type:'receita',desc:'Soldo',cents:total,date:iso(new Date(view.getFullYear(),view.getMonth()+1,0)),cat:'Salário',paid:false,rep:'none',i:1,n:1});
+    else data.push({id:uid(),series:'',type:'receita',desc:'Soldo',cents:total,date:iso(next),cat:'Salário',paid:false,rep:'none',i:1,n:1});
     save();
   }],['Cancelar']]);
 };
