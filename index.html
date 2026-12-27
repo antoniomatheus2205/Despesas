@@ -50,11 +50,24 @@ input,select{display:block;width:100%;min-width:0;height:46px;margin-top:4px;pad
 .btn{display:block;width:100%;height:48px;border-radius:14px;margin-top:10px;background:var(--bg);font-weight:600}
 .btn.main{background:var(--blue);color:#fff}
 .tabs{background:#ffffff26;max-width:600px;margin:2px auto 4px}.tabs button{color:#fff}.tabs .on{background:#fff;color:#14213d}
+#hello{display:block;margin:0 auto;color:#fff;font-size:17px;font-weight:700;min-height:36px}
 [hidden]{display:none!important}
+#intro{position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 38%,#2a2160,#0a0f1f 70%);color:#fff;animation:sair 0.77s ease 3.57s forwards}
+#intro svg{width:200px;height:200px}
+#intro .arc{fill:none;stroke-width:9;stroke-linecap:round;stroke-dasharray:var(--len) 100;animation:desenha 1.53s cubic-bezier(.3,.8,.3,1) var(--d) both}
+#intro rect{transform-box:fill-box;transform-origin:bottom;animation:barra 1.02s cubic-bezier(.2,1.5,.4,1) var(--d) both}
+#intro span{font-size:23px;font-weight:800;margin-top:18px;animation:sobe 0.85s ease 1.53s both}
+#intro small{color:#b9b3e6;font-size:14px;margin-top:4px;animation:sobe 0.85s ease 1.95s both}
+@keyframes desenha{from{stroke-dasharray:0 100;opacity:0}}
+@keyframes barra{from{transform:scaleY(0)}}
+@keyframes sobe{from{transform:translateY(16px);opacity:0}}
+@keyframes sair{to{opacity:0;visibility:hidden;transform:scale(1.08)}}
+@media(prefers-reduced-motion:reduce){#intro{display:none}}
 </style>
 </head>
 <body>
-<header><div class="month">
+<div id="intro" aria-hidden="true" onclick="this.remove()"><svg viewBox="0 0 120 120"><circle class="arc" cx="60" cy="60" r="50" pathLength="100" stroke="#30d158" transform="rotate(-90 60 60)" style="--len:38;--d:0.00s"/><circle class="arc" cx="60" cy="60" r="50" pathLength="100" stroke="#ff8a4c" transform="rotate(61 60 60)" style="--len:26;--d:0.42s"/><circle class="arc" cx="60" cy="60" r="50" pathLength="100" stroke="#8b7bff" transform="rotate(169 60 60)" style="--len:18;--d:0.77s"/><rect x="37" y="62" width="11" height="20" rx="4" fill="#8b7bff" style="--d:0.85s"/><rect x="54.5" y="50" width="11" height="32" rx="4" fill="#ff8a4c" style="--d:1.10s"/><rect x="72" y="37" width="11" height="45" rx="4" fill="#30d158" style="--d:1.36s"/></svg><span>Minhas Despesas &amp; Dívidas</span><small>Seu dinheiro sob controle</small></div>
+<header><button id="hello" title="Alterar nome" hidden></button><div class="month">
 <button id="prev" aria-label="Mês anterior">‹</button>
 <button id="label" title="Voltar ao mês atual"></button>
 <button id="next" aria-label="Próximo mês">›</button>
@@ -109,6 +122,7 @@ input,select{display:block;width:100%;min-width:0;height:46px;margin-top:4px;pad
 <button type="button" class="btn r" id="del">Excluir</button>
 </form>
 </dialog>
+<dialog id="nameDlg"><form id="nameForm"><h3>Como posso te chamar?</h3><label>Seu nome<input id="nameInput" maxlength="30" autocomplete="given-name"></label><button class="btn main">Salvar</button><button type="button" class="btn" id="nameSkip">Agora não</button></form></dialog>
 <dialog id="ask"><p id="askText"></p><div id="askBtns"></div></dialog>
 
 <script>
@@ -323,6 +337,25 @@ if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceW
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 render();
 if(readOnly)ask('Os dados salvos não puderam ser lidos e não serão sobrescritos. Exporte uma cópia ou importe um backup.',[['OK']]);
+const NKEY='despesas-nome';
+const getName=()=>{try{return localStorage.getItem(NKEY)||''}catch(e){return ''}};
+function greet(){
+  const name=getName(), h=new Date().getHours();
+  $('hello').hidden=!name;
+  $('hello').textContent=(h>=5&&h<12?'Bom dia':h>=12&&h<18?'Boa tarde':'Boa noite')+', '+name+' 👋';
+}
+function askName(){$('nameInput').value=getName();$('nameDlg').showModal()}
+$('nameForm').onsubmit=e=>{e.preventDefault();try{localStorage.setItem(NKEY,$('nameInput').value.trim())}catch(x){}$('nameDlg').close();greet()};
+$('nameSkip').onclick=()=>$('nameDlg').close();
+$('hello').onclick=askName;
+document.addEventListener('visibilitychange',greet);
+let started=false;
+function start(){if(started)return;started=true;if(!getName()&&!$('ask').open)askName()}
+const intro=$('intro');
+if(getComputedStyle(intro).display==='none')start();
+intro.addEventListener('animationend',e=>{if(e.target===intro)start()});
+intro.addEventListener('click',start);
+greet();
 </script>
 </body>
 </html>
